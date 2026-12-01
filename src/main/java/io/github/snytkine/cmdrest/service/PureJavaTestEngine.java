@@ -65,6 +65,7 @@ import io.github.snytkine.cmdrest.util.ProxySettings;
 import io.github.snytkine.cmdrest.util.SslContextFactory;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -88,6 +89,7 @@ import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.DefaultUriBuilderFactory;
 
 /**
  * Executes the test cases in a {@link TestSuite} sequentially using Spring's
@@ -905,7 +907,8 @@ public class PureJavaTestEngine implements TestEngine {
         List<Assertion> effectiveAssertions = withBaseServerResponseAssertion(config, selectedRestClientConfig);
 
         RestClient selectedClient = selectRestClient(restClients, defaultRestClient, config);
-        RestClient.RequestBodySpec requestSpec = buildRequestSpec(selectedClient, config, resolvedBody);
+        RestClient.RequestBodySpec requestSpec =
+                buildRequestSpec(selectedClient, selectedRestClientConfig, config, resolvedBody);
 
         log.debug("Test [{}] '{}': evaluating {} assertion(s)", rowIndex, config.name(), effectiveAssertions.size());
 
@@ -1195,18 +1198,29 @@ public class PureJavaTestEngine implements TestEngine {
      * #loadBodyContent} before this method is invoked, so the same resolved string can be captured
      * in {@link ExecutedRequestInfo} without reading the file twice.
      *
-     * @param restClient   the client to use for building the request
-     * @param config       the test case whose request is being built
-     * @param resolvedBody the fully-resolved body string to attach, or {@code null} for bodyless
-     *     requests
+     * <p>The request URL is normally handed to {@link RestClient} as a URI template, which encodes
+     * it. A URL that already carries percent-escapes is instead dispatched as built by {@link
+     * #preEncodedRequestUri}, so those escapes are not encoded a second time.
+     *
+     * @param restClient       the client to use for building the request
+     * @param restClientConfig the configuration {@code restClient} was built from, or {@code null}
+     *     when the suite declares no matching client
+     * @param config           the test case whose request is being built
+     * @param resolvedBody     the fully-resolved body string to attach, or {@code null} for
+     *     bodyless requests
      * @return a fully configured request spec ready for {@link
      *     RestClient.RequestBodySpec#retrieve()}
      */
     private RestClient.RequestBodySpec buildRequestSpec(
-            RestClient restClient, TestCase config, @Nullable String resolvedBody) {
-        RestClient.RequestBodySpec requestSpec = restClient
-                .method(toSpringHttpMethod(config.request().method()))
-                .uri(config.request().url());
+            RestClient restClient,
+            @Nullable RestClientConfig restClientConfig,
+            TestCase config,
+            @Nullable String resolvedBody) {
+        String url = config.request().url();
+        URI preEncodedUri = preEncodedRequestUri(restClientConfig, url);
+        RestClient.RequestBodyUriSpec uriSpec =
+                restClient.method(toSpringHttpMethod(config.request().method()));
+        RestClient.RequestBodySpec requestSpec = preEncodedUri != null ? uriSpec.uri(preEncodedUri) : uriSpec.uri(url);
 
         if (config.request().headers() != null) {
             for (Map.Entry<String, String> header : config.request().headers().entrySet()) {
@@ -1545,6 +1559,49 @@ public class PureJavaTestEngine implements TestEngine {
             return requestedId;
         }
         return TestSuite.DEFAULT_REST_CLIENT_ID;
+    }
+
+    /**
+     * Builds the request URI for a declared URL that already contains percent-escapes (such as
+     * {@code %20} or {@code %2F}), so that it is sent exactly as written.
+     *
+     * <p>{@link RestClient} treats a {@code String} URL as a URI template and encodes it, which also
+     * encodes the {@code %} of an existing escape: {@code /files/a%2Fb} would be sent as {@code
+     * /files/a%252Fb}. For such URLs this method instead joins the URL with the rest-client's {@code
+     * base-url} using the same {@link DefaultUriBuilderFactory} logic {@link RestClient} applies,
+     * but with {@link DefaultUriBuilderFactory.EncodingMode#NONE}. Non-ASCII characters are still
+     * percent-encoded as UTF-8.
+     *
+     * <p>{@code null} is returned — and the caller falls back to {@link RestClient}'s own template
+     * encoding — when the URL contains no {@code %}, or is not a syntactically valid URI (for
+     * example it contains raw spaces, a {@code %} that does not start a valid escape, or {@code {}}
+     * URI-template braces), or cannot be joined with the {@code base-url}.
+     *
+     * @param restClientConfig the rest-client configuration supplying the {@code base-url}, or
+     *     {@code null} when there is none
+     * @param requestUrl the request's declared URL, after template resolution
+     * @return the URI to dispatch unchanged, or {@code null} to let {@link RestClient} encode the URL
+     */
+    static @Nullable URI preEncodedRequestUri(
+            @Nullable RestClientConfig restClientConfig, @Nullable String requestUrl) {
+        if (requestUrl == null || requestUrl.indexOf('%') < 0) {
+            return null;
+        }
+        String asciiUrl;
+        try {
+            asciiUrl = new URI(requestUrl).toASCIIString();
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        String baseUrl = restClientConfig != null ? restClientConfig.baseUrl() : null;
+        DefaultUriBuilderFactory factory =
+                StringUtils.hasText(baseUrl) ? new DefaultUriBuilderFactory(baseUrl) : new DefaultUriBuilderFactory();
+        factory.setEncodingMode(DefaultUriBuilderFactory.EncodingMode.NONE);
+        try {
+            return factory.expand(asciiUrl);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
