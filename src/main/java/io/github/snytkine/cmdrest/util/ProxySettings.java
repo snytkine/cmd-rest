@@ -20,6 +20,7 @@ import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -44,9 +45,38 @@ import org.jspecify.annotations.Nullable;
  * @param httpProxy proxy for {@code http://} targets, or {@code null} to connect directly
  * @param httpsProxy proxy for {@code https://} targets, or {@code null} to connect directly
  * @param source where these settings were resolved from, for logging and diagnostics
+ * @param noProxy target hosts that connect directly despite the endpoints above, taken from {@code
+ *     NO_PROXY}; always empty for a proxy declared in YAML
  */
 public record ProxySettings(
-        @Nullable ProxyEndpoint httpProxy, @Nullable ProxyEndpoint httpsProxy, ProxySettings.Source source) {
+        @Nullable ProxyEndpoint httpProxy,
+        @Nullable ProxyEndpoint httpsProxy,
+        ProxySettings.Source source,
+        NoProxyList noProxy) {
+
+    /**
+     * Creates settings with the given endpoints and no {@code NO_PROXY} exclusions.
+     *
+     * @param httpProxy proxy for {@code http://} targets, or {@code null} to connect directly
+     * @param httpsProxy proxy for {@code https://} targets, or {@code null} to connect directly
+     * @param source where these settings were resolved from
+     */
+    public ProxySettings(
+            @Nullable ProxyEndpoint httpProxy, @Nullable ProxyEndpoint httpsProxy, ProxySettings.Source source) {
+        this(httpProxy, httpsProxy, source, NoProxyList.NONE);
+    }
+
+    /**
+     * Normalizes a {@code null} exclusion list to {@link NoProxyList#NONE}.
+     *
+     * @param httpProxy proxy for {@code http://} targets, or {@code null}
+     * @param httpsProxy proxy for {@code https://} targets, or {@code null}
+     * @param source where these settings were resolved from
+     * @param noProxy the {@code NO_PROXY} exclusions; {@code null} means none
+     */
+    public ProxySettings {
+        noProxy = noProxy == null ? NoProxyList.NONE : noProxy;
+    }
 
     /** Origin of a resolved proxy configuration. */
     public enum Source {
@@ -100,6 +130,70 @@ public record ProxySettings(
     }
 
     /**
+     * Returns the endpoint that applies to a request for the given target URI, taking both its
+     * scheme and {@code NO_PROXY} into account.
+     *
+     * @param target the request URI; may be {@code null}
+     * @return the endpoint to route through, or {@code null} when the request connects directly
+     */
+    public @Nullable ProxyEndpoint forTarget(@Nullable URI target) {
+        if (target == null) {
+            return forScheme(null);
+        }
+        if (noProxy.matches(target.getHost(), effectivePort(target))) {
+            return null;
+        }
+        return forScheme(target.getScheme());
+    }
+
+    /**
+     * Returns whether {@code NO_PROXY} makes a request to the given URL connect directly.
+     *
+     * <p>Only the scheme and authority are examined, and they are extracted without parsing the
+     * rest of the URL, so a path or query that is not a strictly valid URI — unencoded spaces, for
+     * example — does not prevent the check.
+     *
+     * @param targetUrl the absolute request URL; may be {@code null}
+     * @return {@code true} when the request bypasses the proxy; {@code false} when it is proxied,
+     *     or when the URL is relative or its authority cannot be parsed
+     */
+    public boolean bypasses(@Nullable String targetUrl) {
+        if (noProxy.isEmpty() || targetUrl == null) {
+            return false;
+        }
+        int schemeEnd = targetUrl.indexOf("://");
+        if (schemeEnd <= 0) {
+            return false;
+        }
+        int authorityStart = schemeEnd + 3;
+        int authorityEnd = authorityStart;
+        while (authorityEnd < targetUrl.length() && "/?#".indexOf(targetUrl.charAt(authorityEnd)) < 0) {
+            authorityEnd++;
+        }
+        try {
+            URI uri = new URI(targetUrl.substring(0, schemeEnd) + "://"
+                    + targetUrl.substring(authorityStart, authorityEnd) + "/");
+            return noProxy.matches(uri.getHost(), effectivePort(uri));
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns the port a request to {@code uri} connects to, defaulting it from the scheme when
+     * the URI omits it.
+     *
+     * @param uri the target URI
+     * @return the explicit port, {@code 443} for {@code https}, otherwise {@code 80}
+     */
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    /**
      * Returns the endpoint matching a proxy host/port pair, used to pick credentials when answering
      * a {@code 407} challenge.
      *
@@ -120,8 +214,8 @@ public record ProxySettings(
     /**
      * Builds a {@link ProxySelector} that routes each request according to its target scheme.
      *
-     * <p>Requests whose scheme has no configured endpoint are returned {@link Proxy#NO_PROXY} and
-     * connect directly.
+     * <p>Requests whose scheme has no configured endpoint, or whose host is listed in {@code
+     * NO_PROXY}, are returned {@link Proxy#NO_PROXY} and connect directly.
      *
      * @return a scheme-aware selector over these settings
      */
@@ -139,8 +233,9 @@ public record ProxySettings(
         if (isEmpty()) {
             return "no proxy";
         }
+        String suffix = " [source=" + source.label() + (noProxy.isEmpty() ? "" : ", no_proxy=" + noProxy) + "]";
         if (httpProxy != null && httpProxy.equals(httpsProxy)) {
-            return httpProxy + " [source=" + source.label() + "]";
+            return httpProxy + suffix;
         }
         StringBuilder sb = new StringBuilder();
         if (httpProxy != null) {
@@ -152,7 +247,7 @@ public record ProxySettings(
             }
             sb.append("https -> ").append(httpsProxy);
         }
-        return sb.append(" [source=").append(source.label()).append(']').toString();
+        return sb.append(suffix).toString();
     }
 
     /**
@@ -177,14 +272,14 @@ public record ProxySettings(
 
         /**
          * Returns the proxy to use for {@code uri}, or {@link Proxy#NO_PROXY} when its scheme has
-         * no configured proxy.
+         * no configured proxy or its host is excluded by {@code NO_PROXY}.
          *
          * @param uri the target URI
          * @return a single-element list holding the chosen proxy
          */
         @Override
         public List<Proxy> select(URI uri) {
-            ProxyEndpoint endpoint = settings.forScheme(uri == null ? null : uri.getScheme());
+            ProxyEndpoint endpoint = settings.forTarget(uri);
             return endpoint == null ? List.of(Proxy.NO_PROXY) : List.of(endpoint.toProxy());
         }
 

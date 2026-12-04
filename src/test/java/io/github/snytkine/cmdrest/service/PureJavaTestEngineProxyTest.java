@@ -84,6 +84,7 @@ class PureJavaTestEngineProxyTest {
     void startOrigins() throws Exception {
         httpOrigin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         httpOrigin.createContext("/api", this::respond);
+        httpOrigin.createContext("/challenge", PureJavaTestEngineProxyTest::challenge);
         httpOrigin.start();
 
         SSLContext serverContext = SslContextFactory.create(
@@ -121,6 +122,19 @@ class PureJavaTestEngineProxyTest {
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);
         }
+        exchange.close();
+    }
+
+    /**
+     * Answers with a {@code 407} and a {@code Proxy-Authenticate} challenge, as a proxy would, so
+     * a directly reached endpoint can be shown not to be mistaken for one.
+     *
+     * @param exchange the incoming exchange
+     * @throws java.io.IOException if the response cannot be written
+     */
+    private static void challenge(HttpExchange exchange) throws java.io.IOException {
+        exchange.getResponseHeaders().add("Proxy-Authenticate", "Basic realm=\"origin\"");
+        exchange.sendResponseHeaders(407, -1);
         exchange.close();
     }
 
@@ -218,6 +232,105 @@ class PureJavaTestEngineProxyTest {
             assertThat(proxy.requestTargets()).containsExactly(httpBaseUrl() + "/api");
             assertThat(originAuthorizationHeaders).hasSize(2);
         }
+    }
+
+    /**
+     * A host listed in {@code NO_PROXY} is reached directly even though {@code HTTP_PROXY} /
+     * {@code HTTPS_PROXY} name a working proxy, for both plaintext and TLS endpoints.
+     *
+     * @throws Exception if the proxy cannot be started or the fixture cannot be loaded
+     */
+    @Test
+    void noProxyHostConnectsDirectlyDespiteEnvironmentProxy() throws Exception {
+        try (StubProxyServer proxy = StubProxyServer.open()) {
+            Map<String, String> env =
+                    Map.of("HTTP_PROXY", proxy.url(), "HTTPS_PROXY", proxy.url(), "NO_PROXY", "localhost,127.0.0.1");
+
+            TestRunResult http = run("/test-suite-proxy-env.yml", httpBaseUrl(), proxy.url(), env);
+            TestRunResult https = run("/test-suite-proxy-env-https.yml", httpsBaseUrl(), proxy.url(), env);
+
+            assertThat(http.passedCount()).isEqualTo(1);
+            assertThat(https.passedCount()).isEqualTo(1);
+            assertThat(proxy.requestTargets()).isEmpty();
+            assertThat(originAuthorizationHeaders).hasSize(2);
+        }
+    }
+
+    /**
+     * {@code NO_PROXY} accompanies the environment proxy only: a proxy declared in YAML is still
+     * used for a host that {@code NO_PROXY} lists.
+     *
+     * @throws Exception if the proxy cannot be started or the fixture cannot be loaded
+     */
+    @Test
+    void noProxyDoesNotAffectYamlProxy() throws Exception {
+        try (StubProxyServer proxy = StubProxyServer.open()) {
+            TestRunResult result =
+                    run("/test-suite-proxy-http.yml", httpBaseUrl(), proxy.url(), Map.of("NO_PROXY", "127.0.0.1"));
+
+            assertThat(result.passedCount()).isEqualTo(1);
+            assertThat(proxy.requestTargets()).containsExactly(httpBaseUrl() + "/api");
+        }
+    }
+
+    /**
+     * A {@code NO_PROXY} that does not list the target leaves the environment proxy in use.
+     *
+     * @throws Exception if the proxy cannot be started or the fixture cannot be loaded
+     */
+    @Test
+    void noProxyForOtherHostsStillUsesEnvironmentProxy() throws Exception {
+        try (StubProxyServer proxy = StubProxyServer.open()) {
+            Map<String, String> env = Map.of("HTTP_PROXY", proxy.url(), "no_proxy", "localhost,.internal.example");
+
+            TestRunResult result = run("/test-suite-proxy-env.yml", httpBaseUrl(), proxy.url(), env);
+
+            assertThat(result.passedCount()).isEqualTo(1);
+            assertThat(proxy.requestTargets()).containsExactly(httpBaseUrl() + "/api");
+        }
+    }
+
+    /**
+     * When a {@code NO_PROXY} host is itself unreachable, the failure is reported against the
+     * endpoint: the proxy was never involved, so naming it would send the user the wrong way.
+     *
+     * @throws Exception if a free port cannot be reserved or the fixture cannot be loaded
+     */
+    @Test
+    void unreachableNoProxyHostIsNotReportedAsProxyFailure() throws Exception {
+        int deadOrigin;
+        int deadProxy;
+        try (ServerSocket first = new ServerSocket(0);
+                ServerSocket second = new ServerSocket(0)) {
+            deadOrigin = first.getLocalPort();
+            deadProxy = second.getLocalPort();
+        }
+        Map<String, String> env = Map.of("HTTP_PROXY", "http://127.0.0.1:" + deadProxy, "NO_PROXY", "127.0.0.1");
+
+        TestRunResult result = run("/test-suite-proxy-env.yml", "http://127.0.0.1:" + deadOrigin, "unused", env);
+
+        assertThat(result.passedCount()).isZero();
+        assertThat(firstFailureText(result)).doesNotContain("proxy");
+    }
+
+    /**
+     * A {@code 407} from an endpoint reached directly because of {@code NO_PROXY} is an ordinary
+     * response, not a proxy authentication failure.
+     *
+     * @throws Exception if a free port cannot be reserved or the fixture cannot be loaded
+     */
+    @Test
+    void status407FromNoProxyHostIsNotReinterpretedAsProxyFailure() throws Exception {
+        int deadProxy;
+        try (ServerSocket reserved = new ServerSocket(0)) {
+            deadProxy = reserved.getLocalPort();
+        }
+        Map<String, String> env = Map.of("HTTP_PROXY", "http://127.0.0.1:" + deadProxy, "NO_PROXY", "127.0.0.1");
+
+        TestRunResult result = run("/test-suite-proxy-env.yml", httpBaseUrl() + "/challenge", "unused", env);
+
+        assertThat(result.passedCount()).isZero();
+        assertThat(firstFailureText(result)).doesNotContain("proxy").contains("407");
     }
 
     /**
