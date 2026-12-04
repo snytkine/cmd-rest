@@ -23,6 +23,8 @@ import io.github.snytkine.cmdrest.model.BodylessRequest;
 import io.github.snytkine.cmdrest.model.HttpMethod;
 import io.github.snytkine.cmdrest.model.RestClientConfig;
 import io.github.snytkine.cmdrest.model.TestCase;
+import io.github.snytkine.cmdrest.util.ProxyResolver;
+import io.github.snytkine.cmdrest.util.ProxySettings;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -78,6 +80,30 @@ class PureJavaTestEngineProxyHelpersTest {
     void nullBaseUrlYieldsNoScheme() {
         assertThat(PureJavaTestEngine.targetScheme(clientWithBaseUrl(null), testCaseWithUrl("/api")))
                 .isNull();
+    }
+
+    @Test
+    void bypassesProxyWhenNoProxyListsTheResolvedTargetHost() {
+        ProxySettings settings = ProxyResolver.fromEnvironment(
+                Map.of("HTTP_PROXY", "http://proxy:8080", "NO_PROXY", "internal.example.com"));
+        RestClientConfig client = clientWithBaseUrl("http://svc.internal.example.com:9000");
+
+        assertThat(PureJavaTestEngine.bypassesProxy(settings, client, testCaseWithUrl("/api")))
+                .isTrue();
+        assertThat(PureJavaTestEngine.bypassesProxy(settings, client, testCaseWithUrl("http://api.example.com/x")))
+                .isFalse();
+    }
+
+    @Test
+    void bypassesProxyIsFalseWithoutSettingsOrWithAnUnusableUrl() {
+        ProxySettings settings = ProxyResolver.fromEnvironment(Map.of("HTTP_PROXY", "proxy:8080", "NO_PROXY", "*"));
+
+        assertThat(PureJavaTestEngine.bypassesProxy(null, clientWithBaseUrl("http://a"), testCaseWithUrl("/api")))
+                .isFalse();
+        assertThat(PureJavaTestEngine.bypassesProxy(settings, clientWithBaseUrl(null), testCaseWithUrl("/api")))
+                .isFalse();
+        assertThat(PureJavaTestEngine.bypassesProxy(settings, clientWithBaseUrl("http://a"), testCaseWithUrl(null)))
+                .isFalse();
     }
 
     @Test

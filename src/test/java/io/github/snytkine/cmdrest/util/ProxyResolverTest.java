@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.snytkine.cmdrest.model.ProxyConfig;
 import io.github.snytkine.cmdrest.model.RestClientConfig;
+import java.net.URI;
 import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -203,6 +204,46 @@ class ProxyResolverTest {
         void blankEnvironmentValueIsTreatedAsUnset() {
             assertThat(ProxyResolver.resolve(client(null), Map.of("HTTP_PROXY", "   ")))
                     .isNull();
+        }
+
+        @Test
+        void noProxyIsReadAlongsideTheEnvironmentProxy() {
+            ProxySettings settings = ProxyResolver.resolve(
+                    client(null), Map.of("HTTP_PROXY", "http://envproxy:3128", "NO_PROXY", "localhost, .corp"));
+
+            assertThat(settings).isNotNull();
+            assertThat(settings.noProxy()).hasToString("localhost,corp");
+            assertThat(settings.forTarget(URI.create("http://db.corp/x"))).isNull();
+            assertThat(settings.forTarget(URI.create("http://api.example.com/x")))
+                    .isNotNull();
+        }
+
+        @Test
+        void lowercaseNoProxyIsAcceptedAndUppercaseWins() {
+            assertThat(ProxyResolver.fromEnvironment(Map.of("HTTP_PROXY", "p:1", "no_proxy", "lower"))
+                            .noProxy())
+                    .hasToString("lower");
+            assertThat(ProxyResolver.fromEnvironment(
+                                    Map.of("HTTP_PROXY", "p:1", "NO_PROXY", "upper", "no_proxy", "lower"))
+                            .noProxy())
+                    .hasToString("upper");
+        }
+
+        @Test
+        void noProxyAloneConfiguresNoProxy() {
+            assertThat(ProxyResolver.resolve(client(null), Map.of("NO_PROXY", "localhost")))
+                    .isNull();
+        }
+
+        @Test
+        void noProxyDoesNotApplyToAYamlProxy() {
+            ProxySettings settings = ProxyResolver.resolve(
+                    client(new ProxyConfig("http://yamlproxy:3128", null, null)), Map.of("NO_PROXY", "*"));
+
+            assertThat(settings).isNotNull();
+            assertThat(settings.noProxy().isEmpty()).isTrue();
+            assertThat(settings.forTarget(URI.create("http://api.example.com/x")))
+                    .isNotNull();
         }
 
         @Test

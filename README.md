@@ -376,6 +376,19 @@ declares its own `proxy` object ignores them, unless `PROXY_USE_ENV=true` is set
 flips the precedence so the environment replaces the YAML block **in its entirety,
 credentials included**.
 
+`NO_PROXY` (or `no_proxy`) lists target hosts that skip the environment proxy and connect
+directly, separated by commas or spaces: `localhost`, a domain such as `example.com` or
+`.example.com` (both match the domain and all of its subdomains), a literal IP address such
+as `127.0.0.1` or `::1`, or `*` for every host. Any entry may end in `:port` to apply only
+to that port. CIDR ranges are not supported. `NO_PROXY` accompanies the environment proxy
+only: it does not affect a rest-client's own `proxy` object (unless `PROXY_USE_ENV=true`
+makes the environment proxy replace it).
+
+```bash
+export HTTPS_PROXY=http://proxy.mycompany.com:8080
+export NO_PROXY=localhost,127.0.0.1,.internal.mycompany.com
+```
+
 To keep one client off the proxy — an internal service that must be reached directly while
 external calls are proxied — set `proxy: false`. This is absolute: neither `HTTP_PROXY`,
 `HTTPS_PROXY` nor `PROXY_USE_ENV` can override it.

@@ -124,6 +124,63 @@ class ProxySettingsTest {
     }
 
     @Test
+    void selectorConnectsDirectlyToNoProxyHosts() {
+        ProxySelector selector = new ProxySettings(
+                        HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT, NoProxyList.parse("localhost,.internal"))
+                .toProxySelector();
+
+        assertThat(selector.select(URI.create("http://localhost:8080/x"))).containsExactly(Proxy.NO_PROXY);
+        assertThat(selector.select(URI.create("https://svc.internal/x"))).containsExactly(Proxy.NO_PROXY);
+        assertThat(hostPort(selector, "https://api.example.com/x")).isEqualTo("secure.example.com:3129");
+    }
+
+    @Test
+    void noProxyPortRestrictionUsesTheSchemeDefaultPort() {
+        ProxySettings settings = new ProxySettings(
+                HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT, NoProxyList.parse("a.example.com:443,b.example.com:80"));
+
+        assertThat(settings.forTarget(URI.create("https://a.example.com/x"))).isNull();
+        assertThat(settings.forTarget(URI.create("http://a.example.com/x"))).isEqualTo(HTTP);
+        assertThat(settings.forTarget(URI.create("http://b.example.com/x"))).isNull();
+        assertThat(settings.forTarget(URI.create("http://b.example.com:8080/x")))
+                .isEqualTo(HTTP);
+        assertThat(settings.forTarget(null)).isEqualTo(HTTP);
+    }
+
+    @Test
+    void bypassesExaminesOnlyTheAuthorityOfTheUrl() {
+        ProxySettings settings =
+                new ProxySettings(HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT, NoProxyList.parse("internal"));
+
+        assertThat(settings.bypasses("http://svc.internal/a path?q=%zz")).isTrue();
+        assertThat(settings.bypasses("http://svc.internal")).isTrue();
+        assertThat(settings.bypasses("https://svc.internal:8443#frag")).isTrue();
+        assertThat(settings.bypasses("http://api.example.com/a")).isFalse();
+        assertThat(settings.bypasses("/relative/path")).isFalse();
+        assertThat(settings.bypasses("://svc.internal/")).isFalse();
+        assertThat(settings.bypasses("http://bad host.internal/")).isFalse();
+        assertThat(settings.bypasses(null)).isFalse();
+        assertThat(new ProxySettings(HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT).bypasses("http://svc.internal/"))
+                .isFalse();
+    }
+
+    @Test
+    void nullNoProxyIsNormalizedToEmpty() {
+        assertThat(new ProxySettings(HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT, null).noProxy())
+                .isSameAs(NoProxyList.NONE);
+    }
+
+    @Test
+    void describeNamesNoProxyEntriesWhenPresent() {
+        assertThat(new ProxySettings(HTTP, HTTP, ProxySettings.Source.ENVIRONMENT, NoProxyList.parse("localhost,.corp"))
+                        .describe())
+                .isEqualTo("plain.example.com:3128 [source=env, no_proxy=localhost,corp]");
+        assertThat(new ProxySettings(HTTP, HTTPS, ProxySettings.Source.ENVIRONMENT, NoProxyList.parse("localhost"))
+                        .describe())
+                .endsWith("https -> secure.example.com:3129 (authenticated) [source=env, no_proxy=localhost]");
+    }
+
+    @Test
     void describeOfEmptySettingsSaysNoProxy() {
         assertThat(new ProxySettings(null, null, ProxySettings.Source.YAML).describe())
                 .isEqualTo("no proxy");

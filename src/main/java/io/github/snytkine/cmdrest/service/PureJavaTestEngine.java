@@ -1090,6 +1090,9 @@ public class PureJavaTestEngine implements TestEngine {
             return null;
         }
         ProxySettings settings = ProxyResolver.resolve(clientConfig, env);
+        if (bypassesProxy(settings, clientConfig, testCase)) {
+            return null;
+        }
         return ProxyErrorClassifier.classify(cause, settings, targetScheme(clientConfig, testCase));
     }
 
@@ -1113,6 +1116,9 @@ public class PureJavaTestEngine implements TestEngine {
             return null;
         }
         ProxySettings settings = ProxyResolver.resolve(clientConfig, env);
+        if (bypassesProxy(settings, clientConfig, testCase)) {
+            return null;
+        }
         return ProxyErrorClassifier.classifyProxyAuthResponse(
                 settings, targetScheme(clientConfig, testCase), headerIgnoringCase(response, "Proxy-Authenticate"));
     }
@@ -1135,6 +1141,21 @@ public class PureJavaTestEngine implements TestEngine {
             }
         }
         return null;
+    }
+
+    /**
+     * Returns whether {@code NO_PROXY} sent a test case's request directly to its target, so that
+     * a failure or a {@code 407} from it is not blamed on the proxy.
+     *
+     * @param settings the proxy settings resolved for the rest-client, or {@code null} when it is
+     *     not proxied
+     * @param clientConfig the rest-client used for the request
+     * @param testCase the test case being executed
+     * @return {@code true} when the request's host is excluded by {@code NO_PROXY}
+     */
+    static boolean bypassesProxy(@Nullable ProxySettings settings, RestClientConfig clientConfig, TestCase testCase) {
+        String requestUrl = testCase.request().url();
+        return settings != null && requestUrl != null && settings.bypasses(resolveFullUrl(clientConfig, requestUrl));
     }
 
     /**

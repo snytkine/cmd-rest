@@ -1,0 +1,15 @@
+---
+name: "Proxy – environment proxy with NO_PROXY, TLS endpoint"
+rest-client:
+  base-url: "[[${cli.base_url}]]"
+  connect-timeout: 5000
+  ssl:
+    skip-certificate-validation: true
+tests:
+- name: "GET with only the environment deciding the route"
+  request:
+    method: "GET"
+    url: "/api"
+  assertions:
+  - type: "status_code"
+    expected: 200
