@@ -19,7 +19,7 @@ jobs:
         include:
           - os: ubuntu-latest
             asset-name: cmd-rest-linux-amd64
-          - os: macos-latest
+          - os: macos-15
             asset-name: cmd-rest-macos-aarch64
           - os: windows-latest
             asset-name: cmd-rest-windows-amd64.exe
