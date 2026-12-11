@@ -108,7 +108,7 @@ The first notarization of an account sometimes takes longer than a few minutes; 
 
 ### Minimum macOS version
 
-A native image records the macOS version it was built on as its minimum. The binary currently in `target/` reports `minos 26.0`, which means it would **refuse to start on any Mac older than macOS 26**. The build script sets `MACOSX_DEPLOYMENT_TARGET=12.0` before building and prints the resulting `minos` after signing. If it still prints your own macOS version, the setting had no effect on your GraalVM version: the safest fix is to build the released binaries on an older macOS (the CI runners `macos-latest` and `macos-15-intel` are the ones used for the current downloads), and use `--binary` (section 7) to package them. Check any binary yourself with:
+A native image records the macOS version it was built on as its minimum. The binary currently in `target/` reports `minos 26.0`, which means it would **refuse to start on any Mac older than macOS 26**. The build script sets `MACOSX_DEPLOYMENT_TARGET=12.0` before building and prints the resulting `minos` after signing. If it still prints your own macOS version, the setting had no effect on your GraalVM version: the safest fix is to build the released binaries on an older macOS (the release workflow uses the `macos-15` and `macos-15-intel` runners, giving `minos 15.0`), and use `--binary` (section 7) to package them. Never publish an installer built on a macOS 26 Mac. Check any binary yourself with:
 
 ```bash
 otool -l target/cmd-rest | grep -A4 LC_BUILD_VERSION
@@ -154,16 +154,15 @@ Note: GitHub has announced the end of Intel macOS runners in August 2027 (see th
 
 ## 8. Releasing (you)
 
-The version, tag and GitHub Release come from release-please as before. The release workflow keeps attaching the plain binaries (including the unsigned macOS ones). The signed installer is **added** to the same release:
+The version, tag and GitHub Release come from release-please as before. Once the one-time setup in section 10 is done, **the release workflow builds, signs, notarizes and uploads the Apple Silicon installer by itself**: merge the release PR and check that `cmd-rest-<version>-macos-aarch64.pkg` and its `.sha256` appear on the release.
 
-1. Merge the release PR; release-please creates the tag `v<version>` and the release; the release workflow attaches the binaries.
-2. On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
+`scripts/release-macos.sh` is the manual way, for an installer the workflow did not produce (an Intel or universal installer, or a rerun after a failure). On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
 
-   ```bash
-   scripts/release-macos.sh v<version>
-   ```
+```bash
+scripts/release-macos.sh --binary <binary downloaded from the release> v<version>
+```
 
-   It checks out the tag (and returns to your branch afterwards), builds, signs, notarizes, staples, writes `cmd-rest-<version>-macos-<arch>.pkg.sha256`, uploads both with `gh release upload --clobber`, downloads them from the public page and checks the SHA-256 and the notarization ticket. It never pushes or rewrites history.
+It checks out the tag (and returns to your branch afterwards), signs, notarizes, staples, writes the `.sha256`, uploads both with `gh release upload --clobber`, downloads them from the public page and checks the SHA-256 and the notarization ticket. It never pushes or rewrites history. Pass `--binary` with a binary the workflow built, not one built on your own Mac (minimum macOS, section 5).
 
 Options: `--skip-build` (reuse the installer already built and notarized, for example after a failed upload), `--verify-only` (only the download check), `--binary PATH` (section 7).
 
@@ -195,15 +194,48 @@ Other errors:
 - The build script says an identity is "not in your keychain": copy the name exactly from `security find-identity -v`, including the Team ID in parentheses.
 - If `codesign` prompts for keychain access in a loop, choose **Always Allow**, or unlock the keychain first: `security unlock-keychain ~/Library/Keychains/login.keychain-db`.
 
-## 10. Optional: do it in GitHub Actions
+## 10. Signing and notarizing in GitHub Actions
 
-Today the workflow only uploads unsigned macOS binaries. To sign and notarize in CI instead of on your Mac, add the following to the macOS matrix entries of `.github/workflows/release.yml` (not done here, because it moves your signing keys into GitHub):
+The release workflow (`.github/workflows/release.yml`) now does this automatically for the **Apple Silicon** build (the matrix entry with `notarize: true`, runner `macos-15`). For every release tag it:
 
-1. Export both certificates with their private keys from Keychain Access as one `.p12` with a password; store it base64-encoded (`base64 -i certs.p12 | pbcopy`) as the secret `MACOS_CERTIFICATES_P12`, with `MACOS_CERTIFICATES_PASSWORD`, plus `APPLE_API_KEY`, `APPLE_API_ISSUER` and the `.p8` contents as secrets.
-2. In the job, create a temporary keychain, import the `.p12` into it, write the `.p8` to a temporary file, set `APPLE_SIGNING_IDENTITY`, `APPLE_INSTALLER_IDENTITY`, `APPLE_API_KEY_PATH`, then run `scripts/macos-build-pkg.sh --skip-build` and `scripts/macos-notarize.sh` after the "Build native image" step and upload the `.pkg`.
-3. This also fixes the minimum-version question from section 5 and the Intel build, because each runner builds and signs its own processor type.
+1. builds the native binary and uploads it as before (`cmd-rest-macos-aarch64`);
+2. fails if the binary's minimum macOS (`minos`) is newer than 15 (protects against a runner upgrade like `macos-latest` moving to macOS 26);
+3. imports your certificates into a temporary keychain and writes the API key to a temporary file;
+4. runs `scripts/macos-build-pkg.sh --binary ... --version <tag without v>` and `scripts/macos-notarize.sh`;
+5. uploads `cmd-rest-<version>-macos-aarch64.pkg` and its `.sha256` to the release;
+6. deletes the temporary keychain and key file, even when a step failed.
 
-Use an API key (not an app-specific password) in CI, and delete the temporary keychain at the end of the job.
+The Intel and Windows builds are still uploaded as plain, unsigned binaries. There is no Linux build any more.
+
+### One-time setup (you)
+
+1. **Export both certificates as one `.p12`.** In Keychain Access > login > My Certificates, select both "Developer ID Application: ..." and "Developer ID Installer: ..." (each with its private key), right-click > Export 2 items, format "Personal Information Exchange (.p12)", and choose a strong password. Save it outside the repository.
+2. **Add the secrets** (repository Settings > Secrets and variables > Actions > Secrets, or with `gh`):
+
+   ```bash
+   base64 -i ~/certs/cmd-rest-signing.p12 | gh secret set MACOS_CERTIFICATES_P12
+   gh secret set MACOS_CERTIFICATES_PASSWORD          # asks for the .p12 password
+   gh secret set APPLE_API_KEY --body "$APPLE_API_KEY"
+   gh secret set APPLE_API_ISSUER --body "$APPLE_API_ISSUER"
+   gh secret set APPLE_API_KEY_P8 < "$APPLE_API_KEY_PATH"
+   ```
+
+3. **Add the two signing names as variables** (not secrets: they are public in every signature, and as variables they stay readable in the logs):
+
+   ```bash
+   gh variable set APPLE_SIGNING_IDENTITY --body "Developer ID Application: Your Name (TEAMID)"
+   gh variable set APPLE_INSTALLER_IDENTITY --body "Developer ID Installer: Your Name (TEAMID)"
+   ```
+
+4. Delete the exported `.p12` from your disk once the secrets are saved (the certificates stay in your keychain).
+
+The API key needs the **Developer** role (section 4). The workflow runs only on tag pushes in this repository, so the secrets are never exposed to pull requests from forks.
+
+### If the CI run fails
+
+- "is not in your keychain" from `macos-build-pkg.sh`: the `.p12` is missing a certificate or its private key, or a variable does not match the name exactly. The `security find-identity -v` output printed by the import step shows what was imported.
+- Notarization errors: the step prints Apple's log; see section 9.
+- To redo only the installer for a release, run `scripts/release-macos.sh --binary <downloaded aarch64 binary> v<version>` on your Mac (section 8); it replaces the files on the release.
 
 ## 11. Documentation to update after the first notarized release (repo)
 
