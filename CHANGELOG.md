@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.3](https://github.com/snytkine/cmd-rest/compare/v2.0.2...v2.0.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** upgrade Spring Boot to 4.0.10 and Spring Shell to 4.0.4 ([1d3b5ea](https://github.com/snytkine/cmd-rest/commit/1d3b5ea5e9717f6387d92c235a6bcabe1bbdd338))
+* **deps:** upgrade Spring Boot to 4.0.10 and Spring Shell to 4.0.4 ([76135cf](https://github.com/snytkine/cmd-rest/commit/76135cf35b26c50f38d8f9bb4812ec1a2d25641e))
+
+
+### Miscellaneous Chores
+
+* release 2.0.3 ([2874344](https://github.com/snytkine/cmd-rest/commit/2874344a299e45281bbc5edbe9c60a227a09898f))
+
 ## [1.1.0](https://github.com/snytkine/cmd-rest/compare/v1.0.0...v1.1.0) (2026-07-31)
 
 
