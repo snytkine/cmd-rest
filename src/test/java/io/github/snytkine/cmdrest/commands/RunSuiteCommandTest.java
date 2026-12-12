@@ -118,9 +118,8 @@ class RunSuiteCommandTest {
 
     @Test
     void buildCliVariablesParsesKeyValueFormat() {
-        List<CommandArgument> args = List.of(
-                new CommandArgument(0, "api_base_url=https://api.example.com"),
-                new CommandArgument(1, "admin_system=IBM"));
+        List<CommandArgument> args =
+                List.of(positionalArg(0, "api_base_url=https://api.example.com"), positionalArg(1, "admin_system=IBM"));
 
         Map<String, String> result = command.buildCliVariables(args);
 
@@ -132,9 +131,9 @@ class RunSuiteCommandTest {
     @Test
     void buildCliVariablesSkipsEntriesWithoutEqualsSign() {
         List<CommandArgument> args = List.of(
-                new CommandArgument(0, "api_base_url=https://api.example.com"),
-                new CommandArgument(1, "not-a-variable"),
-                new CommandArgument(2, "admin_system=IBM"));
+                positionalArg(0, "api_base_url=https://api.example.com"),
+                positionalArg(1, "not-a-variable"),
+                positionalArg(2, "admin_system=IBM"));
 
         Map<String, String> result = command.buildCliVariables(args);
 
@@ -1073,10 +1072,26 @@ class RunSuiteCommandTest {
         assertThat(exitCode.get()).isEqualTo(3);
     }
 
+    /**
+     * Creates a positional {@link CommandArgument} the way the Spring Shell parser does for a
+     * bare token on the command line.
+     *
+     * <p>Spring Shell 4.0.4 replaced the {@code (index, value)} record constructor with a
+     * six-component one; the builder keeps this test independent of the components it does not
+     * use (description, default value, type, variadic).
+     *
+     * @param index zero-based position of the argument on the command line
+     * @param value the raw token, for example {@code api_base_url=https://api.example.com}
+     * @return a {@link CommandArgument} with only {@code index} and {@code value} set
+     */
+    private static CommandArgument positionalArg(int index, String value) {
+        return CommandArgument.with().index(index).value(value).build();
+    }
+
     private CommandContext buildContext(String... argValues) {
         List<CommandArgument> arguments = new ArrayList<>();
         for (int i = 0; i < argValues.length; i++) {
-            arguments.add(new CommandArgument(i, argValues[i]));
+            arguments.add(positionalArg(i, argValues[i]));
         }
         ParsedInput parsedInput = new ParsedInput("run-suite", List.of(), List.of(), arguments);
         return new CommandContext(parsedInput, new CommandRegistry(), new PrintWriter(System.out), null);
