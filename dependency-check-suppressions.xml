@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  False-positive suppressions for the OWASP dependency-check profile in pom.xml.
+  Every entry must name the exact artifact and CVEs and say why it does not apply;
+  never suppress a whole library or a CPE without a CVE list.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+  <suppress>
+    <notes><![CDATA[
+      spring-shell-jline is Spring Shell's adapter, not the JLine library. dependency-check
+      maps it to cpe:jline:jline and compares Spring Shell's own version (4.0.x) with
+      JLine's 4.0.0-4.0.16 range. The real JLine on the classpath is org.jline:jline
+      3.30.17, which is past the 3.30.14 fix, and both CVEs are in JLine's remote-telnet
+      server module, which this CLI does not use.
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework\.shell/spring-shell-jline@.*$</packageUrl>
+    <cpe>cpe:/a:jline:jline</cpe>
+    <cve>CVE-2026-56740</cve>
+    <cve>CVE-2026-56741</cve>
+  </suppress>
+</suppressions>

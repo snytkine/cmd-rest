@@ -4,16 +4,16 @@
 For further reference, please consider the following sections:
 
 * [Official Apache Maven documentation](https://maven.apache.org/guides/index.html)
-* [Spring Boot Maven Plugin Reference Guide](https://docs.spring.io/spring-boot/4.0.7/maven-plugin)
-* [Create an OCI image](https://docs.spring.io/spring-boot/4.0.7/maven-plugin/build-image.html)
-* [GraalVM Native Image Support](https://docs.spring.io/spring-boot/4.0.7/reference/packaging/native-image/introducing-graalvm-native-images.html)
+* [Spring Boot Maven Plugin Reference Guide](https://docs.spring.io/spring-boot/4.0.10/maven-plugin)
+* [Create an OCI image](https://docs.spring.io/spring-boot/4.0.10/maven-plugin/build-image.html)
+* [GraalVM Native Image Support](https://docs.spring.io/spring-boot/4.0.10/reference/packaging/native-image/introducing-graalvm-native-images.html)
 * [Spring Shell](https://docs.spring.io/spring-shell/reference/index.html)
-* [HTTP Client](https://docs.spring.io/spring-boot/4.0.7/reference/io/rest-client.html#io.rest-client.restclient)
+* [HTTP Client](https://docs.spring.io/spring-boot/4.0.10/reference/io/rest-client.html#io.rest-client.restclient)
 
 ### Additional Links
 These additional references should also help you:
 
-* [Configure AOT settings in Build Plugin](https://docs.spring.io/spring-boot/4.0.7/how-to/aot.html)
+* [Configure AOT settings in Build Plugin](https://docs.spring.io/spring-boot/4.0.10/how-to/aot.html)
 
 ## GraalVM Native Support
 
