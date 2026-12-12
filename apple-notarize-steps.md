@@ -108,7 +108,7 @@ The first notarization of an account sometimes takes longer than a few minutes; 
 
 ### Minimum macOS version
 
-A native image records the macOS version it was built on as its minimum. The binary currently in `target/` reports `minos 26.0`, which means it would **refuse to start on any Mac older than macOS 26**. The build script sets `MACOSX_DEPLOYMENT_TARGET=12.0` before building and prints the resulting `minos` after signing. If it still prints your own macOS version, the setting had no effect on your GraalVM version: the safest fix is to build the released binaries on an older macOS (the release workflow uses the `macos-15` and `macos-15-intel` runners, giving `minos 15.0`), and use `--binary` (section 7) to package them. Never publish an installer built on a macOS 26 Mac. Check any binary yourself with:
+A native image records the macOS version it was built on as its minimum. The binary currently in `target/` reports `minos 26.0`, which means it would **refuse to start on any Mac older than macOS 26**. The build script sets `MACOSX_DEPLOYMENT_TARGET=12.0` before building and prints the resulting `minos` after signing. If it still prints your own macOS version, the setting had no effect on your GraalVM version: the safest fix is to build the released binaries on an older macOS (the release workflow uses the `macos-15` runner, giving `minos 15.0`), and use `--binary` (section 7) to package them. Never publish an installer built on a macOS 26 Mac. Check any binary yourself with:
 
 ```bash
 otool -l target/cmd-rest | grep -A4 LC_BUILD_VERSION
@@ -134,32 +134,24 @@ cmd-rest
 
 Then test like a real user: copy the `.pkg` to a **different Mac**, or download it through a browser so it carries the quarantine flag, and double-click it. The installer should open with no "unidentified developer" or "damaged" warning. To uninstall: `sudo rm /usr/local/bin/cmd-rest && sudo pkgutil --forget io.github.snytkine.cmdrest.pkg`.
 
-## 7. Apple Silicon and Intel
+## 7. Apple Silicon only
 
-GraalVM cannot cross-compile, so a native binary is for the processor of the machine that built it. The installer's file name says which it is (`aarch64`, `x86_64`, or `universal`).
+GraalVM cannot cross-compile, so a native binary is for the processor of the machine that built it. cmd-rest ships for **Apple Silicon only**: the release workflow builds on the `macos-15` runner, and the installer is named `cmd-rest-<version>-macos-aarch64.pkg`. Intel Macs are no longer built (the last release with an Intel binary, `cmd-rest-macos-intel_x86`, is v2.0.3).
 
-- **Apple Silicon:** run the scripts on an Apple Silicon Mac.
-- **Intel:** either run the scripts on an Intel Mac, or take the Intel binary built by the release workflow (asset `cmd-rest-macos-intel_x86` on the GitHub Release) and package it on your Mac. Packaging only signs and wraps it, which works for either processor type:
-
-  ```bash
-  gh release download v<version> --repo snytkine/cmd-rest --pattern 'cmd-rest-macos-intel_x86' --dir /tmp/intel
-  chmod +x /tmp/intel/cmd-rest-macos-intel_x86
-  scripts/release-macos.sh --binary /tmp/intel/cmd-rest-macos-intel_x86 v<version>
-  ```
-
-  Only do this for a binary your own workflow built from the tag.
-- **Universal:** `lipo -create arm64-binary x86_64-binary -output cmd-rest-universal`, then `--binary cmd-rest-universal`. One installer for both, a larger file.
-
-Note: GitHub has announced the end of Intel macOS runners in August 2027 (see the comments in `.github/workflows/release.yml`). After that, the Intel binary has to come from an Intel Mac, or be dropped.
+The scripts still detect the processor type, so running them on an Intel Mac would produce an `x86_64` installer; this is not part of the release process.
 
 ## 8. Releasing (you)
 
 The version, tag and GitHub Release come from release-please as before. Once the one-time setup in section 10 is done, **the release workflow builds, signs, notarizes and uploads the Apple Silicon installer by itself**: merge the release PR and check that `cmd-rest-<version>-macos-aarch64.pkg` and its `.sha256` appear on the release.
 
-`scripts/release-macos.sh` is the manual way, for an installer the workflow did not produce (an Intel or universal installer, or a rerun after a failure). On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
+If the installer steps fail, fix the cause and re-run only the failed job: `gh run rerun <run-id> --failed`.
+
+`scripts/release-macos.sh` is the manual way, for an installer the workflow did not produce. The unsigned binary is not on the public release; the workflow keeps it for 30 days as a workflow artifact named `cmd-rest-macos-aarch64`. On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
 
 ```bash
-scripts/release-macos.sh --binary <binary downloaded from the release> v<version>
+gh run download <run-id> --repo snytkine/cmd-rest --name cmd-rest-macos-aarch64 --dir /tmp/aarch64
+chmod +x /tmp/aarch64/cmd-rest-macos-aarch64
+scripts/release-macos.sh --binary /tmp/aarch64/cmd-rest-macos-aarch64 v<version>
 ```
 
 It checks out the tag (and returns to your branch afterwards), signs, notarizes, staples, writes the `.sha256`, uploads both with `gh release upload --clobber`, downloads them from the public page and checks the SHA-256 and the notarization ticket. It never pushes or rewrites history. Pass `--binary` with a binary the workflow built, not one built on your own Mac (minimum macOS, section 5).
@@ -198,14 +190,14 @@ Other errors:
 
 The release workflow (`.github/workflows/release.yml`) now does this automatically for the **Apple Silicon** build (the matrix entry with `notarize: true`, runner `macos-15`). For every release tag it:
 
-1. builds the native binary and uploads it as before (`cmd-rest-macos-aarch64`);
+1. builds the native binary and keeps it as a 30-day workflow artifact (`cmd-rest-macos-aarch64`), **not** on the public release: macOS users get only the signed installer;
 2. fails if the binary's minimum macOS (`minos`) is newer than 15 (protects against a runner upgrade like `macos-latest` moving to macOS 26);
 3. imports your certificates into a temporary keychain and writes the API key to a temporary file;
 4. runs `scripts/macos-build-pkg.sh --binary ... --version <tag without v>` and `scripts/macos-notarize.sh`;
 5. uploads `cmd-rest-<version>-macos-aarch64.pkg` and its `.sha256` to the release;
 6. deletes the temporary keychain and key file, even when a step failed.
 
-The Intel and Windows builds are still uploaded as plain, unsigned binaries. There is no Linux build any more.
+The Windows and Linux builds are uploaded as plain, unsigned binaries. Intel Macs are no longer built (section 7).
 
 ### One-time setup (you)
 
@@ -235,13 +227,13 @@ The API key needs the **Developer** role (section 4). The workflow runs only on 
 
 - "is not in your keychain" from `macos-build-pkg.sh`: the `.p12` is missing a certificate or its private key, or a variable does not match the name exactly. The `security find-identity -v` output printed by the import step shows what was imported.
 - Notarization errors: the step prints Apple's log; see section 9.
-- To redo only the installer for a release, run `scripts/release-macos.sh --binary <downloaded aarch64 binary> v<version>` on your Mac (section 8); it replaces the files on the release.
+- To redo only the installer for a release, re-run the failed job, or run `scripts/release-macos.sh --binary` with the workflow artifact on your Mac (section 8); it replaces the files on the release.
 
 ## 11. Documentation to update after the first notarized release (repo)
 
-`CLAUDE.md` requires user-facing docs to match the shipped behaviour. This guide only adds the tooling; the public docs still describe unsigned binaries. When the first notarized installer is published, update:
+Done with v2.0.3, the first notarized release. `CLAUDE.md` requires user-facing docs to match the shipped behaviour; these were updated to describe the `.pkg`:
 
-- `../cmdrest-web/src/docs/getting-started.md`: today it tells macOS users to run `xattr -d com.apple.quarantine`. Replace that with "download the `.pkg` for your Mac, double-click it, and run `cmd-rest`", keeping the chip-selection advice (Apple Silicon `aarch64`, Intel `x86_64`) and the file names.
+- `../cmdrest-web/src/docs/getting-started.md`: today it tells macOS users to run `xattr -d com.apple.quarantine`. Replace that with "download the `.pkg` for your Mac, double-click it, and run `cmd-rest`", keeping the file names and the note that only Apple Silicon Macs are supported.
 - The download page of `cmdrest-web`, if it lists the macOS asset names.
 - `README.md` here, if it mentions the macOS download.
 
@@ -262,6 +254,6 @@ The API key needs the **Developer** role (section 4). The workflow runs only on 
 - [ ] `scripts/macos-build-pkg.sh` produces a `.pkg`; `minos` is acceptable (section 5)
 - [ ] `scripts/macos-notarize.sh` finishes with "accepted" and a stapled ticket
 - [ ] `spctl` reports "Notarized Developer ID"; tested on a second Mac with the quarantine flag
-- [ ] Intel installer produced (section 7), or Intel dropped from the downloads
+- [x] Intel Macs dropped from the downloads (section 7)
 - [ ] `scripts/release-macos.sh v<version>` uploaded the installers and the verification passed
-- [ ] `cmdrest-web` install instructions updated (section 11)
+- [x] `cmdrest-web` install instructions updated (section 11)
