@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.4](https://github.com/snytkine/cmd-rest/compare/v2.0.3...v2.0.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* stop double-encoding percent-escapes in request URLs ([c042121](https://github.com/snytkine/cmd-rest/commit/c042121023bf14c398a71e694e608d0a9809d14f))
+
 ## [2.0.3](https://github.com/snytkine/cmd-rest/compare/v2.0.2...v2.0.3) (2026-12-12)
 
 
