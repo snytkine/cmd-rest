@@ -58,10 +58,24 @@ jobs:
             || echo "target/cmd-rest")
           mv "$src" "target/${{ matrix.asset-name }}"
 
+      # The notarize build ships only its signed .pkg (uploaded below), never the
+      # unsigned binary; Gatekeeper blocks an unsigned binary downloaded by a browser.
       - name: Upload to GitHub Release
+        if: ${{ !matrix.notarize }}
         uses: softprops/action-gh-release@v2
         with:
           files: target/${{ matrix.asset-name }}
+
+      # Keeps the unsigned binary as a private workflow artifact, so an installer can
+      # be rebuilt by hand with scripts/release-macos.sh --binary (see
+      # apple-notarize-steps.md, section 8). Not attached to the public release.
+      - name: Keep unsigned binary as workflow artifact
+        if: matrix.notarize
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset-name }}
+          path: target/${{ matrix.asset-name }}
+          retention-days: 30
 
       # ---- Signed and notarized macOS installer (only where matrix.notarize) ----
       # See apple-notarize-steps.md, section 10, for the secrets and variables.

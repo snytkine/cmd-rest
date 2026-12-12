@@ -144,10 +144,14 @@ The scripts still detect the processor type, so running them on an Intel Mac wou
 
 The version, tag and GitHub Release come from release-please as before. Once the one-time setup in section 10 is done, **the release workflow builds, signs, notarizes and uploads the Apple Silicon installer by itself**: merge the release PR and check that `cmd-rest-<version>-macos-aarch64.pkg` and its `.sha256` appear on the release.
 
-`scripts/release-macos.sh` is the manual way, for an installer the workflow did not produce (for example a rerun after a failure). On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
+If the installer steps fail, fix the cause and re-run only the failed job: `gh run rerun <run-id> --failed`.
+
+`scripts/release-macos.sh` is the manual way, for an installer the workflow did not produce. The unsigned binary is not on the public release; the workflow keeps it for 30 days as a workflow artifact named `cmd-rest-macos-aarch64`. On your Mac, with the variables from section 4 set, a clean working tree and `gh auth login` done:
 
 ```bash
-scripts/release-macos.sh --binary <binary downloaded from the release> v<version>
+gh run download <run-id> --repo snytkine/cmd-rest --name cmd-rest-macos-aarch64 --dir /tmp/aarch64
+chmod +x /tmp/aarch64/cmd-rest-macos-aarch64
+scripts/release-macos.sh --binary /tmp/aarch64/cmd-rest-macos-aarch64 v<version>
 ```
 
 It checks out the tag (and returns to your branch afterwards), signs, notarizes, staples, writes the `.sha256`, uploads both with `gh release upload --clobber`, downloads them from the public page and checks the SHA-256 and the notarization ticket. It never pushes or rewrites history. Pass `--binary` with a binary the workflow built, not one built on your own Mac (minimum macOS, section 5).
@@ -186,7 +190,7 @@ Other errors:
 
 The release workflow (`.github/workflows/release.yml`) now does this automatically for the **Apple Silicon** build (the matrix entry with `notarize: true`, runner `macos-15`). For every release tag it:
 
-1. builds the native binary and uploads it as before (`cmd-rest-macos-aarch64`);
+1. builds the native binary and keeps it as a 30-day workflow artifact (`cmd-rest-macos-aarch64`), **not** on the public release: macOS users get only the signed installer;
 2. fails if the binary's minimum macOS (`minos`) is newer than 15 (protects against a runner upgrade like `macos-latest` moving to macOS 26);
 3. imports your certificates into a temporary keychain and writes the API key to a temporary file;
 4. runs `scripts/macos-build-pkg.sh --binary ... --version <tag without v>` and `scripts/macos-notarize.sh`;
@@ -223,11 +227,11 @@ The API key needs the **Developer** role (section 4). The workflow runs only on 
 
 - "is not in your keychain" from `macos-build-pkg.sh`: the `.p12` is missing a certificate or its private key, or a variable does not match the name exactly. The `security find-identity -v` output printed by the import step shows what was imported.
 - Notarization errors: the step prints Apple's log; see section 9.
-- To redo only the installer for a release, run `scripts/release-macos.sh --binary <downloaded aarch64 binary> v<version>` on your Mac (section 8); it replaces the files on the release.
+- To redo only the installer for a release, re-run the failed job, or run `scripts/release-macos.sh --binary` with the workflow artifact on your Mac (section 8); it replaces the files on the release.
 
 ## 11. Documentation to update after the first notarized release (repo)
 
-`CLAUDE.md` requires user-facing docs to match the shipped behaviour. This guide only adds the tooling; the public docs still describe unsigned binaries. When the first notarized installer is published, update:
+Done with v2.0.3, the first notarized release. `CLAUDE.md` requires user-facing docs to match the shipped behaviour; these were updated to describe the `.pkg`:
 
 - `../cmdrest-web/src/docs/getting-started.md`: today it tells macOS users to run `xattr -d com.apple.quarantine`. Replace that with "download the `.pkg` for your Mac, double-click it, and run `cmd-rest`", keeping the file names and the note that only Apple Silicon Macs are supported.
 - The download page of `cmdrest-web`, if it lists the macOS asset names.
@@ -252,4 +256,4 @@ The API key needs the **Developer** role (section 4). The workflow runs only on 
 - [ ] `spctl` reports "Notarized Developer ID"; tested on a second Mac with the quarantine flag
 - [x] Intel Macs dropped from the downloads (section 7)
 - [ ] `scripts/release-macos.sh v<version>` uploaded the installers and the verification passed
-- [ ] `cmdrest-web` install instructions updated (section 11)
+- [x] `cmdrest-web` install instructions updated (section 11)
