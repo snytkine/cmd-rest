@@ -1,0 +1,33 @@
+---
+name: "URL Encoding Suite"
+rest-client:
+  base-url: "[[${cli.base_url}]]/api"
+tests:
+- name: "Relative url with percent-encoded path and query"
+  request:
+    method: "GET"
+    url: "/files/a%2Fb.txt?q=hello%20world"
+  assertions:
+  - type: "status_code"
+    expected: 200
+- name: "Relative url with raw spaces in the query"
+  request:
+    method: "GET"
+    url: "/search?q=hello world"
+  assertions:
+  - type: "status_code"
+    expected: 200
+- name: "Absolute url with percent-encoded path"
+  request:
+    method: "GET"
+    url: "[[${cli.base_url}]]/abs/caf%C3%A9"
+  assertions:
+  - type: "status_code"
+    expected: 200
+- name: "Relative url with a bare percent sign"
+  request:
+    method: "GET"
+    url: "/discount?pct=50%"
+  assertions:
+  - type: "status_code"
+    expected: 200
