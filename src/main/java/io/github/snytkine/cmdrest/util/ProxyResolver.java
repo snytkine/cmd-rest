@@ -70,6 +70,12 @@ public final class ProxyResolver {
     /** Environment variable naming the proxy for {@code https://} targets. */
     public static final String HTTPS_PROXY_ENV = "HTTPS_PROXY";
 
+    /**
+     * Environment variable listing target hosts that bypass an environment proxy. See {@link
+     * NoProxyList} for the accepted forms.
+     */
+    public static final String NO_PROXY_ENV = "NO_PROXY";
+
     /** Environment variable that lets the environment override a YAML {@code proxy} object. */
     public static final String PROXY_USE_ENV = "PROXY_USE_ENV";
 
@@ -162,6 +168,10 @@ public final class ProxyResolver {
      * Builds settings from {@code HTTP_PROXY} / {@code HTTPS_PROXY}, accepting the conventional
      * lowercase spellings as aliases (uppercase wins when both are present).
      *
+     * <p>{@code NO_PROXY} (or {@code no_proxy}) is read alongside them: hosts it lists connect
+     * directly. It accompanies the environment proxy only, so it has no effect on a proxy declared
+     * in YAML unless {@code PROXY_USE_ENV=true} makes the environment proxy win.
+     *
      * @param env the merged environment
      * @return the resolved settings, or {@code null} when neither variable is set
      * @throws ProxyConfigurationException if a set variable cannot be parsed
@@ -174,7 +184,8 @@ public final class ProxyResolver {
         }
         ProxyEndpoint http = httpValue == null ? null : parseProxyUrl(httpValue, HTTP_PROXY_ENV);
         ProxyEndpoint https = httpsValue == null ? null : parseProxyUrl(httpsValue, HTTPS_PROXY_ENV);
-        return new ProxySettings(http, https, ProxySettings.Source.ENVIRONMENT);
+        NoProxyList noProxy = NoProxyList.parse(firstNonBlank(env, NO_PROXY_ENV, "no_proxy"));
+        return new ProxySettings(http, https, ProxySettings.Source.ENVIRONMENT, noProxy);
     }
 
     /**
