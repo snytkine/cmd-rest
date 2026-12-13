@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/snytkine/cmd-rest/compare/v2.0.4...v2.1.0) (2026-12-13)
+
+
+### Features
+
+* honour NO_PROXY for the environment proxy ([bd538a6](https://github.com/snytkine/cmd-rest/commit/bd538a6d7f56ee56b37c165dc56a6aa2f91787de))
+
 ## [2.0.4](https://github.com/snytkine/cmd-rest/compare/v2.0.3...v2.0.4) (2026-12-12)
 
 
