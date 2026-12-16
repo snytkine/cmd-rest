@@ -277,7 +277,15 @@ public class HookRunner {
         boolean attach = phase == HookPhase.AFTER_REPORT && web.isAttachReport();
         Path reportFile = attach ? ctx.reportPath() : null;
         return webExecutor.execute(
-                config, web.effectiveMethod(), web.url(), payload, reportFile, attach, hook.effectiveTimeoutSeconds());
+                config,
+                ctx.suiteDir(),
+                ctx.envVars(),
+                web.effectiveMethod(),
+                web.url(),
+                payload,
+                reportFile,
+                attach,
+                hook.effectiveTimeoutSeconds());
     }
 
     /**
