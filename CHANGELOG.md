@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.1](https://github.com/snytkine/cmd-rest/compare/v2.1.0...v2.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** upgrade Spring Boot and Jackson to fix Snyk findings ([96652c0](https://github.com/snytkine/cmd-rest/commit/96652c02b1daf4ef8d0575372686b9852bef2f2a))
+* **deps:** upgrade Spring Boot and Jackson to fix Snyk findings ([6b10b7b](https://github.com/snytkine/cmd-rest/commit/6b10b7bf3dcb7e9bfbbe03d83ea4fb3e39675d73))
+
 ## [2.1.0](https://github.com/snytkine/cmd-rest/compare/v2.0.4...v2.1.0) (2026-12-13)
 
 
