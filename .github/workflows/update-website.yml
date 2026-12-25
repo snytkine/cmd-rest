@@ -1,0 +1,33 @@
+name: Update website
+
+# Deploys https://cmdrest.com again, so it shows the newest release. Called by release.yml when the
+# files of a release are attached. Start it by hand after editing the notes of a release.
+#
+# Needs the repository secret CMDREST_WEB_TOKEN: a fine-grained personal access token limited to
+# cmdrest-web with "Actions: Read and write". The built-in GITHUB_TOKEN cannot start a workflow in
+# another repository. How to create it: https://github.com/snytkine/cmd-rest/issues/107
+
+on:
+  workflow_call:
+    secrets:
+      CMDREST_WEB_TOKEN:
+        # Not required here: the step below explains what is missing.
+        required: false
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  deploy-website:
+    name: Deploy cmdrest-web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the deployment of cmdrest-web
+        env:
+          GH_TOKEN: ${{ secrets.CMDREST_WEB_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The secret CMDREST_WEB_TOKEN is not set"
+            exit 1
+          fi
+          gh workflow run deploy.yml --repo snytkine/cmdrest-web --ref main

@@ -16,6 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # cmdrest.com finds the downloads by these file names (and the .pkg by its name):
+        # do not rename them without changing the website.
         include:
           - os: ubuntu-latest
             asset-name: cmd-rest-linux-amd64
@@ -158,3 +160,13 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  # Only now, not when release-please publishes the release: the files are attached minutes later.
+  update-website:
+    name: Update website
+    needs: build-native
+    # Also when one of the builds failed: the other files are new.
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/update-website.yml
+    secrets:
+      CMDREST_WEB_TOKEN: ${{ secrets.CMDREST_WEB_TOKEN }}
